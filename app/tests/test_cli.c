@@ -125,6 +125,51 @@ static void test_options2(void) {
     assert(opts->record_format == SC_RECORD_FORMAT_MP4);
 }
 
+static void test_options_no_server_start(void) {
+    struct scrcpy_cli_args args = {
+        .opts = scrcpy_options_default,
+        .help = false,
+        .version = false,
+        .list_client_audio_sources = false,
+    };
+
+    char *argv[] = {
+        "scrcpy",
+        "--no-server-start",
+        "--no-cleanup",
+        "--tunnel-host", "192.168.1.2",
+        "--tunnel-port", "2110",
+    };
+
+    bool ok = scrcpy_parse_args(&args, ARRAY_LEN(argv), argv);
+    assert(ok);
+
+    const struct scrcpy_options *opts = &args.opts;
+    assert(opts->no_server_start);
+    assert(!opts->cleanup);
+    // implied by --tunnel-host and --tunnel-port
+    assert(opts->force_adb_forward);
+}
+
+static void test_options_no_server_start_list(void) {
+    struct scrcpy_cli_args args = {
+        .opts = scrcpy_options_default,
+        .help = false,
+        .version = false,
+        .list_client_audio_sources = false,
+    };
+
+    // The --list-* options need a server started by scrcpy
+    char *argv[] = {
+        "scrcpy",
+        "--no-server-start",
+        "--list-encoders",
+    };
+
+    bool ok = scrcpy_parse_args(&args, ARRAY_LEN(argv), argv);
+    assert(!ok);
+}
+
 static void test_parse_shortcut_mods(void) {
     uint8_t mods;
     bool ok;
@@ -161,6 +206,8 @@ int main(int argc, char *argv[]) {
     test_flag_help();
     test_options();
     test_options2();
+    test_options_no_server_start();
+    test_options_no_server_start_list();
     test_parse_shortcut_mods();
     return 0;
 }

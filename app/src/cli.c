@@ -114,6 +114,7 @@ enum {
     OPT_NO_TERMINAL_TITLE,
     OPT_HWDEC,
     OPT_LIST_CLIENT_AUDIO_SOURCES,
+    OPT_NO_SERVER_START,
 };
 
 struct sc_option {
@@ -699,6 +700,19 @@ static const struct sc_option options[] = {
         .longopt_id = OPT_NO_POWER_ON,
         .longopt = "no-power-on",
         .text = "Do not power on the device on start.",
+    },
+    {
+        .longopt_id = OPT_NO_SERVER_START,
+        .longopt = "no-server-start",
+        .text = "Do not push and start the server on the device: print the "
+                "command to start it, then wait until the server is "
+                "started.\n"
+                "The server file must already be on the device, from the same "
+                "version of scrcpy; --no-cleanup keeps it there.\n"
+                "This makes it possible to start the server at a chosen time "
+                "(for example, only once a phone call is in progress) or from "
+                "the computer running the adb server, without transferring "
+                "the server on each run.",
     },
     {
         .longopt_id = OPT_NO_TERMINAL_TITLE,
@@ -2839,6 +2853,9 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_NO_POWER_ON:
                 opts->power_on = false;
                 break;
+            case OPT_NO_SERVER_START:
+                opts->no_server_start = true;
+                break;
             case OPT_PRINT_FPS:
                 opts->start_fps_counter = true;
                 break;
@@ -3334,6 +3351,18 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
         LOGI("Tunnel host/port is set, "
              "--force-adb-forward automatically enabled.");
         opts->force_adb_forward = true;
+    }
+
+    if (opts->no_server_start && opts->list) {
+        // The --list-* options run the server only to print the lists
+        LOGE("--no-server-start is incompatible with --list-*");
+        return false;
+    }
+
+    if (opts->no_server_start && opts->cleanup) {
+        // The server is not pushed, so the next run would not find it
+        LOGW("The server file is removed from the device when the server "
+             "starts; add --no-cleanup to keep it for --no-server-start");
     }
 
     if (opts->video_source == SC_VIDEO_SOURCE_CAMERA) {

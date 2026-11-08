@@ -70,6 +70,7 @@ struct sc_server_params {
     bool cleanup;
     bool power_on;
     bool kill_adb_on_close;
+    bool no_server_start;
     bool camera_high_speed;
     bool camera_torch;
     bool vd_destroy_content;

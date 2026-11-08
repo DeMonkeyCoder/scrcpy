@@ -205,10 +205,37 @@ validate_string(const char *s) {
     return true;
 }
 
-static sc_pid
+static bool
+print_server_command(const char *const cmd[]) {
+    // validate_string() rejects special shell characters in the server
+    // parameters, so the arguments are printed without quoting.
+    char buf[4096];
+    size_t len = sc_str_join(buf, cmd, ' ', sizeof(buf));
+    if (len >= sizeof(buf)) {
+        LOGE("Server launch command too long");
+        return false;
+    }
+
+    LOGI("Server launch command: %s", buf);
+    LOGI("Waiting for the server to be started...");
+    // stdout is fully buffered when it is not a terminal: flush it so that a
+    // program reading the output receives the command immediately
+    fflush(stdout);
+    return true;
+}
+
+/**
+ * Start the server on the device or, with --no-server-start, print the
+ * command to start it.
+ *
+ * On success, *pid is the process executing the server, or SC_PROCESS_NONE if
+ * the server is not started by scrcpy.
+ */
+static bool
 execute_server(struct sc_server *server,
-               const struct sc_server_params *params) {
-    sc_pid pid = SC_PROCESS_NONE;
+               const struct sc_server_params *params, sc_pid *pid) {
+    bool ok = false;
+    *pid = SC_PROCESS_NONE;
 
     const char *serial = server->serial;
     assert(serial);
@@ -226,7 +253,7 @@ execute_server(struct sc_server *server,
     uint16_t sdk_version = sc_adb_get_device_sdk_version(&server->intr, serial);
     if (!sdk_version) {
         LOGE("Could not determine SDK version");
-        return 0;
+        return false;
     }
 
 # define SERVER_DEBUGGER_PORT "5005"
@@ -478,21 +505,12 @@ execute_server(struct sc_server *server,
     //     Port: 5005
     // Then click on "Debug"
 #endif
-    if(params->force_adb_forward) {
-        char full_cmd[4096] = {0};
-        for (unsigned i = 0; i < count - 1; ++i) {
-            strncat(full_cmd, cmd[i], sizeof(full_cmd) - strlen(full_cmd) - 1);
-            if (i < count - 1)
-                strncat(full_cmd, " ", sizeof(full_cmd) - strlen(full_cmd) - 1);
-        }
-        LOGI("Server launch command: %s", full_cmd);
-
-        printf("Run the server and press Enter to continue...\n");
-        getchar();
-        pid = 2;
+    if (params->no_server_start) {
+        ok = print_server_command(cmd);
     } else {
         // Inherit both stdout and stderr (all server logs are printed to stdout)
-        pid = sc_adb_execute(cmd, 0);
+        *pid = sc_adb_execute(cmd, 0);
+        ok = *pid != SC_PROCESS_NONE;
     }
 
 end:
@@ -500,7 +518,7 @@ end:
         free((char *) cmd[i]);
     }
 
-    return pid;
+    return ok;
 }
 
 static bool
@@ -690,8 +708,15 @@ sc_server_connect_to(struct sc_server *server, struct sc_server_info *info) {
 
         unsigned attempts = 100;
         sc_tick delay = SC_TICK_FROM_MS(100);
-        sc_socket first_socket = connect_to_server(server, attempts, delay,
-                                                   tunnel_host, tunnel_port);
+        sc_socket first_socket;
+        do {
+            first_socket = connect_to_server(server, attempts, delay,
+                                             tunnel_host, tunnel_port);
+            // With --no-server-start, the server may be started at any time:
+            // retry until it is reachable or scrcpy is stopped
+        } while (first_socket == SC_SOCKET_NONE
+                 && server->params.no_server_start
+                 && !sc_intr_is_interrupted(&server->intr));
         if (first_socket == SC_SOCKET_NONE) {
             goto fail;
         }
@@ -1110,7 +1135,10 @@ run_server(void *data) {
     assert(serial);
     LOGD("Device serial: %s", serial);
 
-    if (!params->force_adb_forward) {
+    // With --no-server-start, the server is not pushed either, since a push
+    // may be slow over a low-bandwidth connection: the server file must
+    // already be on the device
+    if (!params->no_server_start) {
         ok = push_server(&server->intr, serial);
         if (!ok) {
             goto error_connection_failed;
@@ -1120,8 +1148,11 @@ run_server(void *data) {
     // If --list-* is passed, then the server just prints the requested data
     // then exits.
     if (params->list) {
-        sc_pid pid = execute_server(server, params);
-        if (pid == SC_PROCESS_NONE) {
+        // --no-server-start is rejected with --list-* options
+        assert(!params->no_server_start);
+        sc_pid pid;
+        ok = execute_server(server, params, &pid);
+        if (!ok) {
             goto error_connection_failed;
         }
         sc_process_wait(pid, NULL); // ignore exit code
@@ -1148,19 +1179,21 @@ run_server(void *data) {
     }
 
     // server will connect to our server socket
-    sc_pid pid = execute_server(server, params);
-    if (pid == SC_PROCESS_NONE) {
+    sc_pid pid;
+    ok = execute_server(server, params, &pid);
+    if (!ok) {
         sc_adb_tunnel_close(&server->tunnel, &server->intr, serial,
                             server->device_socket_name);
         goto error_connection_failed;
     }
 
+    // With --no-server-start, the server is not a child process of scrcpy:
+    // there is no process to observe, wait for or kill.
     static const struct sc_process_listener listener = {
         .on_terminated = sc_server_on_terminated,
     };
     struct sc_process_observer observer;
-
-    if (!params->force_adb_forward) {
+    if (!params->no_server_start) {
         ok = sc_process_observer_init(&observer, pid, &listener, server);
         if (!ok) {
             sc_process_terminate(pid);
@@ -1172,15 +1205,15 @@ run_server(void *data) {
     }
 
     ok = sc_server_connect_to(server, &server->info);
-    if (!params->force_adb_forward) {
-        // The tunnel is always closed by server_connect_to()
-        if (!ok) {
+    // The tunnel is always closed by server_connect_to()
+    if (!ok) {
+        if (!params->no_server_start) {
             sc_process_terminate(pid);
             sc_process_wait(pid, true); // ignore exit code
             sc_process_observer_join(&observer);
             sc_process_observer_destroy(&observer);
-            goto error_connection_failed;
         }
+        goto error_connection_failed;
     }
 
     // Now connected
@@ -1215,20 +1248,19 @@ run_server(void *data) {
         net_interrupt(server->client_audio_socket);
     }
 
-    
-    // Give some delay for the server to terminate properly
+    if (!params->no_server_start) {
+        // Give some delay for the server to terminate properly
 #define WATCHDOG_DELAY SC_TICK_FROM_SEC(1)
-    if (!params->force_adb_forward) {
         sc_tick deadline = sc_tick_now() + WATCHDOG_DELAY;
         bool terminated = sc_process_observer_timedwait(&observer, deadline);
 
         // After this delay, kill the server if it's not dead already.
-        // On some devices, closing the sockets is not sufficient to wake up the
-        // blocking calls while the device is asleep.
+        // On some devices, closing the sockets is not sufficient to wake up
+        // the blocking calls while the device is asleep.
         if (!terminated) {
             // The process may have terminated since the check, but it is not
-            // reaped (closed) yet, so its PID is still valid, and it is ok to call
-            // sc_process_terminate() even in that case.
+            // reaped (closed) yet, so its PID is still valid, and it is ok to
+            // call sc_process_terminate() even in that case.
             LOGW("Killing the server...");
             sc_process_terminate(pid);
         }

@@ -110,6 +110,7 @@ const struct scrcpy_options scrcpy_options_default = {
     .client_audio_source = NULL,
     .require_audio = false,
     .kill_adb_on_close = false,
+    .no_server_start = false,
     .camera_high_speed = false,
     .list = 0,
     .window = true,

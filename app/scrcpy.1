@@ -449,6 +449,14 @@ Do not forward mouse hover (mouse motion without any clicks) events.
 Do not power on the device on start.
 
 .TP
+.B \-\-no\-server\-start
+Do not push and start the server on the device: print the command to start it, then wait until the server is started.
+
+The server file must already be on the device, from the same version of scrcpy; \fB\-\-no\-cleanup\fR keeps it there.
+
+This makes it possible to start the server at a chosen time (for example, only once a phone call is in progress) or from the computer running the adb server, without transferring the server on each run.
+
+.TP
 .B \-\-no\-terminal\-title
 Disable terminal title updates.
 
