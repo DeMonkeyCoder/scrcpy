@@ -221,6 +221,14 @@ To list the audio input devices available on the computer:
 scrcpy --list-client-audio-sources
 ```
 
+The injected audio is encoded in Opus at 128 Kbps by default. A lower bit rate
+reduces the bandwidth from the computer to the device, for example for speech
+over a slow connection:
+
+```bash
+scrcpy --client-audio-source=default --client-audio-bit-rate=16K
+```
+
 Audio capture uses the FFmpeg device backend of the platform (ALSA on Linux,
 AVFoundation on macOS, DirectShow on Windows), so it requires a client
 built with libavdevice. Injection requires Android 13 or newer.

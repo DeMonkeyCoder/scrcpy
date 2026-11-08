@@ -108,6 +108,7 @@ const struct scrcpy_options scrcpy_options_default = {
     .video = true,
     .audio = true,
     .client_audio_source = NULL,
+    .client_audio_bit_rate = 128000,
     .require_audio = false,
     .kill_adb_on_close = false,
     .no_server_start = false,

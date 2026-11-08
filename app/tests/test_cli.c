@@ -170,6 +170,32 @@ static void test_options_no_server_start_list(void) {
     assert(!ok);
 }
 
+#ifdef HAVE_CLIENT_AUDIO
+static void test_options_client_audio_bit_rate(void) {
+    struct scrcpy_cli_args args = {
+        .opts = scrcpy_options_default,
+        .help = false,
+        .version = false,
+        .list_client_audio_sources = false,
+    };
+
+    assert(args.opts.client_audio_bit_rate == 128000);
+
+    char *argv[] = {
+        "scrcpy",
+        "--client-audio-source", "default",
+        "--client-audio-bit-rate", "16K",
+    };
+
+    bool ok = scrcpy_parse_args(&args, ARRAY_LEN(argv), argv);
+    assert(ok);
+
+    const struct scrcpy_options *opts = &args.opts;
+    assert(!strcmp(opts->client_audio_source, "default"));
+    assert(opts->client_audio_bit_rate == 16000);
+}
+#endif
+
 static void test_parse_shortcut_mods(void) {
     uint8_t mods;
     bool ok;
@@ -208,6 +234,9 @@ int main(int argc, char *argv[]) {
     test_options2();
     test_options_no_server_start();
     test_options_no_server_start_list();
+#ifdef HAVE_CLIENT_AUDIO
+    test_options_client_audio_bit_rate();
+#endif
     test_parse_shortcut_mods();
     return 0;
 }

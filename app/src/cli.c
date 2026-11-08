@@ -115,6 +115,7 @@ enum {
     OPT_HWDEC,
     OPT_LIST_CLIENT_AUDIO_SOURCES,
     OPT_NO_SERVER_START,
+    OPT_CLIENT_AUDIO_BIT_RATE,
 };
 
 struct sc_option {
@@ -342,6 +343,15 @@ static const struct sc_option options[] = {
                 "If '@' is passed alone, then the rotation is locked to the "
                 "initial device orientation.\n"
                 "Default is 0.",
+    },
+    {
+        .longopt_id = OPT_CLIENT_AUDIO_BIT_RATE,
+        .longopt = "client-audio-bit-rate",
+        .argdesc = "value",
+        .text = "Encode the audio injected by --client-audio-source at the "
+                "given bit rate, expressed in bits/s. Unit suffixes are "
+                "supported: 'K' (x1000) and 'M' (x1000000).\n"
+                "Default is 128K (128000).",
     },
     {
         .longopt_id = OPT_CLIENT_AUDIO_SOURCE,
@@ -2801,6 +2811,16 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
                 break;
 #else
                 LOGE("Client audio (--client-audio-source) is disabled in this build");
+                return false;
+#endif
+            case OPT_CLIENT_AUDIO_BIT_RATE:
+#ifdef HAVE_CLIENT_AUDIO
+                if (!parse_bit_rate(optarg, &opts->client_audio_bit_rate)) {
+                    return false;
+                }
+                break;
+#else
+                LOGE("Client audio (--client-audio-bit-rate) is disabled in this build");
                 return false;
 #endif
             case OPT_VIDEO_ENCODER:

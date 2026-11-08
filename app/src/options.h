@@ -353,6 +353,7 @@ struct scrcpy_options {
     bool video;
     bool audio;
     const char *client_audio_source;
+    uint32_t client_audio_bit_rate;
     bool require_audio;
     bool kill_adb_on_close;
     bool no_server_start;

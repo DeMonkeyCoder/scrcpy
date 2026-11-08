@@ -310,7 +310,7 @@ run_client_audio(void *data) {
     opus_ctx->sample_fmt = AV_SAMPLE_FMT_S16; // Opus uses 16-bit PCM
     opus_ctx->sample_rate = 48000;            // Opus standard sample rate
     opus_ctx->ch_layout = (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
-    opus_ctx->bit_rate = 128000; // 128 kbps
+    opus_ctx->bit_rate = ca->bit_rate;
 
     if (avcodec_open2(opus_ctx, opus_codec, NULL) < 0) {
         LOGE("Could not open Opus encoder");
@@ -572,11 +572,13 @@ cleanup:
 
 void
 sc_client_audio_init(struct sc_client_audio *ca, sc_socket socket,
-                     const char *source) {
+                     const char *source, uint32_t bit_rate) {
     assert(socket != SC_SOCKET_NONE);
     assert(source);
+    assert(bit_rate);
     ca->socket = socket;
     ca->source = source;
+    ca->bit_rate = bit_rate;
     atomic_init(&ca->stopped, false);
 }
 
