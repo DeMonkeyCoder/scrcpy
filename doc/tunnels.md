@@ -140,6 +140,12 @@ the connection is not fast enough.
 
 See the [video] and [audio] pages for more details.
 
+If the microphone is [forwarded][microphone], it can also be compressed:
+
+```bash
+scrcpy --forward-microphone --microphone-bit-rate=24K
+```
+
 In addition, the server is pushed to the device on every start. To push it only
 once:
 
@@ -153,3 +159,4 @@ start with the same option (unless scrcpy has been updated).
 [constant bit rate]: https://developer.android.com/reference/android/media/MediaCodecInfo.EncoderCapabilities#BITRATE_MODE_CBR
 [video]: video.md
 [audio]: audio.md
+[microphone]: audio.md#microphone-forwarding

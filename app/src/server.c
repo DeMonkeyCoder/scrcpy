@@ -318,6 +318,9 @@ execute_server(struct sc_server *server,
     }
     if (params->microphone) {
         ADD_PARAM("microphone=true");
+        if (params->microphone_opus) {
+            ADD_PARAM("microphone_codec=opus");
+        }
     }
     if (params->max_size) {
         ADD_PARAM("max_size=%" PRIu16, params->max_size);

@@ -235,3 +235,10 @@ by the computer._
 On some devices, it does not work for phone calls: the other party still hears
 the device microphone. On some others, the other party hears both microphones: in
 that case, mute the device microphone during the call, from the phone app.
+
+By default, the audio is not encoded, to minimize the latency (it requires
+768kbps). Over a slow connection, it can be encoded to OPUS:
+
+```bash
+scrcpy --forward-microphone --microphone-bit-rate=24K
+```

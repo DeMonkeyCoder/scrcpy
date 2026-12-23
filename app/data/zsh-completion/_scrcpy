@@ -58,6 +58,7 @@ arguments=(
     {-m,--max-size=}'[Limit both the width and height of the video to value]'
     '-M[Use UHID/AOA mouse \(same as --mouse=uhid or --mouse=aoa, depending on OTG mode\)]'
     '--max-fps=[Limit the frame rate of screen capture]'
+    '--microphone-bit-rate=[Encode the forwarded microphone to OPUS at the given bit rate]'
     '--min-size-alignment=[Minimum video size alignment (1, 2, 4, 8 or 16)]'
     '--mouse=[Set the mouse input mode]:mode:(disabled sdk uhid aoa)'
     '--mouse-bind=[Configure bindings of secondary clicks]'

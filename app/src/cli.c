@@ -116,6 +116,7 @@ enum {
     OPT_VD_DESKTOP_MODE,
     OPT_KEEP_SERVER,
     OPT_FORWARD_MICROPHONE,
+    OPT_MICROPHONE_BIT_RATE,
 };
 
 struct sc_option {
@@ -564,6 +565,18 @@ static const struct sc_option options[] = {
         .argdesc = "value",
         .text = "Limit the frame rate of screen capture (officially supported "
                 "since Android 10, but may work on earlier versions).",
+    },
+    {
+        .longopt_id = OPT_MICROPHONE_BIT_RATE,
+        .longopt = "microphone-bit-rate",
+        .argdesc = "value",
+        .text = "Encode the forwarded microphone (see --forward-microphone) to "
+                "OPUS at the given bit rate, expressed in bits/s. Unit "
+                "suffixes are supported: 'K' (x1000) and 'M' (x1000000).\n"
+                "This is useful over a slow connection, but it increases the "
+                "latency.\n"
+                "By default, the microphone is not encoded (it requires "
+                "768kbps).",
     },
     {
         .longopt_id = OPT_MIN_SIZE_ALIGNMENT,
@@ -2911,6 +2924,11 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_FORWARD_MICROPHONE:
                 opts->forward_microphone = true;
                 break;
+            case OPT_MICROPHONE_BIT_RATE:
+                if (!parse_bit_rate(optarg, &opts->microphone_bit_rate)) {
+                    return false;
+                }
+                break;
             case OPT_AUDIO_BUFFER:
                 if (!parse_buffering_time(optarg, &opts->audio_buffer)) {
                     return false;
@@ -3561,6 +3579,20 @@ validate_args(struct scrcpy_cli_args *args) {
 
     if (opts->audio_codec == SC_CODEC_FLAC && opts->audio_bit_rate) {
         LOGW("--audio-bit-rate is ignored for FLAC audio codec");
+    }
+
+    if (opts->microphone_bit_rate) {
+        if (!opts->forward_microphone) {
+            LOGE("--microphone-bit-rate requires --forward-microphone");
+            return false;
+        }
+
+        // Limits of the OPUS encoder for a single channel
+        if (opts->microphone_bit_rate < 6000
+                || opts->microphone_bit_rate > 256000) {
+            LOGE("Microphone bit rate must be between 6K and 256K");
+            return false;
+        }
     }
 
     if (opts->audio_codec == SC_CODEC_RAW) {

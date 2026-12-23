@@ -447,6 +447,11 @@ The only documentation for this protocol is the set of unit tests on both sides:
 On the _microphone_ socket, the client sends raw audio samples (48kHz, mono,
 16-bit little-endian), without any header.
 
+If `--microphone-bit-rate` is set, the client sends OPUS packets instead, each
+one prefixed by its size (16-bit big-endian). All packets contain 40ms of audio
+and have the same size, so that the server can determine the duration of the
+pending audio.
+
 
 ## Standalone server
 

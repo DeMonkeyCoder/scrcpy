@@ -341,6 +341,14 @@ Same as \fB\-\-mouse=uhid\fR, or \fB\-\-mouse=aoa\fR if \fB\-\-otg\fR is set.
 Limit the framerate of screen capture (officially supported since Android 10, but may work on earlier versions).
 
 .TP
+.BI "\-\-microphone\-bit\-rate " value
+Encode the forwarded microphone (see \fB\-\-forward\-microphone\fR) to OPUS at the given bit rate, expressed in bits/s. Unit suffixes are supported: '\fBK\fR' (x1000) and '\fBM\fR' (x1000000).
+
+This is useful over a slow connection, but it increases the latency.
+
+By default, the microphone is not encoded (it requires 768kbps).
+
+.TP
 .BI "\-\-min\-size\-alignment " alignment
 Configure the minimum video size alignment.
 

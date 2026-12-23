@@ -51,6 +51,7 @@ _scrcpy() {
         -m --max-size=
         -M
         --max-fps=
+        --microphone-bit-rate=
         --min-size-alignment=
         --mouse=
         --mouse-bind=
@@ -230,6 +231,7 @@ _scrcpy() {
         |--crop \
         |--display-id \
         |--max-fps \
+        |--microphone-bit-rate \
         |-m|--max-size \
         |--mouse-bind \
         |--new-display \

@@ -146,6 +146,27 @@ static void test_microphone_only(void) {
     assert(opts->forward_microphone);
 }
 
+static void test_microphone_bit_rate(void) {
+    struct scrcpy_cli_args args = {
+        .opts = scrcpy_options_default,
+        .help = false,
+        .version = false,
+    };
+
+    char *argv[] = {
+        "scrcpy",
+        "--forward-microphone",
+        "--microphone-bit-rate=24K",
+    };
+
+    bool ok = scrcpy_init_from_argv(&args, ARRAY_LEN(argv), argv);
+    assert(ok);
+
+    const struct scrcpy_options *opts = &args.opts;
+    assert(opts->forward_microphone);
+    assert(opts->microphone_bit_rate == 24000);
+}
+
 static void test_list_options(void) {
     struct scrcpy_cli_args args = {
         .opts = scrcpy_options_default,
@@ -218,6 +239,7 @@ int main(int argc, char *argv[]) {
     test_options();
     test_options2();
     test_microphone_only();
+    test_microphone_bit_rate();
     test_list_options();
     test_parse_shortcut_mods();
     return 0;

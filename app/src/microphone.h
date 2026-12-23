@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <SDL3/SDL_audio.h>
 
+#include "microphone_encoder.h"
 #include "util/net.h"
 #include "util/thread.h"
 
@@ -13,6 +14,9 @@
 struct sc_microphone {
     sc_socket socket;
     SDL_AudioStream *stream;
+
+    bool encode;
+    struct sc_microphone_encoder encoder; // only initialized if encode is true
 
     sc_thread thread;
     sc_mutex mutex;
@@ -28,8 +32,12 @@ struct sc_microphone_callbacks {
     void (*on_ended)(struct sc_microphone *mic, bool error, void *userdata);
 };
 
+/**
+ * If bit_rate is 0, then the audio is sent uncompressed
+ */
 bool
 sc_microphone_init(struct sc_microphone *mic, sc_socket socket,
+                   uint32_t bit_rate,
                    const struct sc_microphone_callbacks *cbs,
                    void *cbs_userdata);
 

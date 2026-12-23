@@ -25,6 +25,7 @@ src = [
     'src/input_manager.c',
     'src/keyboard_sdk.c',
     'src/microphone.c',
+    'src/microphone_encoder.c',
     'src/mouse_capture.c',
     'src/mouse_sdk.c',
     'src/opengl.c',
@@ -310,6 +311,11 @@ if get_option('buildtype') == 'debug'
         ['test_device_msg_deserialize', [
             'tests/test_device_msg_deserialize.c',
             'src/device_msg.c',
+        ]],
+        ['test_microphone_encoder', [
+            'tests/test_microphone_encoder.c',
+            'src/microphone_encoder.c',
+            'src/util/log.c',
         ]],
         ['test_orientation', [
             'tests/test_orientation.c',

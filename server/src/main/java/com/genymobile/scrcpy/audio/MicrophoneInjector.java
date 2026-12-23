@@ -20,7 +20,8 @@ import java.util.List;
 /**
  * Replace the audio recorded by the apps from the device microphone by the audio received from the client.
  * <p>
- * The client sends raw audio samples (48kHz, mono, 16-bit little-endian), without any header.
+ * The client sends either raw audio samples (48kHz, mono, 16-bit little-endian), without any header, or OPUS packets having the same duration and
+ * the same size, prefixed by their size (16-bit big-endian).
  */
 @TargetApi(AndroidVersions.API_33_ANDROID_13)
 public final class MicrophoneInjector implements AsyncProcessor {
@@ -40,6 +41,9 @@ public final class MicrophoneInjector implements AsyncProcessor {
 
     private static final int CHUNK_MS = 10;
 
+    private static final int OPUS_PACKET_MS = 40;
+    private static final int OPUS_MAX_PACKET_SIZE = 2048;
+
     // Buffering on the device, to absorb the jitter
     private static final int BUFFER_MS = 50;
 
@@ -51,21 +55,31 @@ public final class MicrophoneInjector implements AsyncProcessor {
     private static final int KEEP_ALIVE_MS = 100;
 
     private final LocalSocket socket;
+    private final AudioCodec codec;
     private final PhoneCallMonitor phoneCallMonitor = new PhoneCallMonitor(this::restartInjection);
     private volatile Injection injection;
 
     private Thread thread;
 
-    public MicrophoneInjector(LocalSocket socket) {
+    public MicrophoneInjector(LocalSocket socket, AudioCodec codec) {
         this.socket = socket;
+        this.codec = codec;
     }
 
     private void forward() throws IOException {
         socket.setSoTimeout(KEEP_ALIVE_MS);
+        if (codec == AudioCodec.OPUS) {
+            forwardOpus();
+        } else {
+            forwardRaw();
+        }
+    }
+
+    private void forwardRaw() throws IOException {
         InputStream input = socket.getInputStream();
 
         byte[] chunk = new byte[CHUNK_MS * BYTES_PER_MS];
-        while (readChunk(chunk)) {
+        while (readFully(chunk, chunk.length)) {
             // Block until there is enough space in the AudioTrack buffer
             injection.write(chunk);
 
@@ -78,16 +92,49 @@ public final class MicrophoneInjector implements AsyncProcessor {
         }
     }
 
+    private void forwardOpus() throws IOException {
+        InputStream input = socket.getInputStream();
+
+        byte[] header = new byte[2];
+        byte[] packet = new byte[OPUS_MAX_PACKET_SIZE];
+        boolean late = false;
+        try (MicrophoneDecoder decoder = new MicrophoneDecoder()) {
+            while (readFully(header, header.length)) {
+                int size = (header[0] & 0xFF) << 8 | (header[1] & 0xFF);
+                if (size > packet.length) {
+                    throw new IOException("Invalid microphone packet size: " + size);
+                }
+                if (!readFully(packet, size)) {
+                    break;
+                }
+                // Always decode, even if the samples are dropped, to keep the decoder state consistent
+                byte[] samples = decoder.decode(packet, size);
+
+                int pendingPackets = input.available() / (header.length + size);
+                if (!late && pendingPackets * OPUS_PACKET_MS > MAX_PENDING_MS) {
+                    Ln.v("Microphone audio is late, " + pendingPackets * OPUS_PACKET_MS + "ms skipped");
+                    late = true;
+                } else if (pendingPackets == 0) {
+                    late = false;
+                }
+
+                if (!late) {
+                    injection.write(samples);
+                }
+            }
+        }
+    }
+
     /**
-     * Read a full chunk from the socket.
+     * Read the requested number of bytes from the socket.
      *
      * @return {@code false} on end of stream
      */
-    private boolean readChunk(byte[] chunk) throws IOException {
+    private boolean readFully(byte[] buffer, int len) throws IOException {
         int offset = 0;
-        while (offset < chunk.length) {
+        while (offset < len) {
             try {
-                int r = IO.read(socket.getFileDescriptor(), chunk, offset, chunk.length - offset);
+                int r = IO.read(socket.getFileDescriptor(), buffer, offset, len - offset);
                 if (r == 0) {
                     return false;
                 }
@@ -97,7 +144,7 @@ public final class MicrophoneInjector implements AsyncProcessor {
                     throw e;
                 }
                 // Nothing received in time
-                injection.write(new byte[chunk.length]);
+                injection.write(new byte[CHUNK_MS * BYTES_PER_MS]);
             }
         }
         return true;

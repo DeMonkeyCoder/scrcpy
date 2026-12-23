@@ -41,6 +41,7 @@ public class Options {
     private Rect crop;
     private boolean control = true;
     private boolean microphone;
+    private AudioCodec microphoneCodec = AudioCodec.RAW;
     private int displayId;
     private String cameraId;
     private Size cameraSize;
@@ -109,6 +110,10 @@ public class Options {
 
     public boolean getMicrophone() {
         return microphone;
+    }
+
+    public AudioCodec getMicrophoneCodec() {
+        return microphoneCodec;
     }
 
     public int getMaxSize() {
@@ -380,6 +385,13 @@ public class Options {
                     break;
                 case "microphone":
                     options.microphone = Boolean.parseBoolean(value);
+                    break;
+                case "microphone_codec":
+                    AudioCodec microphoneCodec = AudioCodec.findByName(value);
+                    if (microphoneCodec != AudioCodec.RAW && microphoneCodec != AudioCodec.OPUS) {
+                        throw new IllegalArgumentException("Microphone codec " + value + " not supported");
+                    }
+                    options.microphoneCodec = microphoneCodec;
                     break;
                 case "video_codec":
                     VideoCodec videoCodec = VideoCodec.findByName(value);

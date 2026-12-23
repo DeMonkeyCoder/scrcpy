@@ -439,6 +439,7 @@ scrcpy(struct scrcpy_options *options) {
         .audio = options->audio,
         .audio_dup = options->audio_dup,
         .microphone = options->forward_microphone,
+        .microphone_opus = options->microphone_bit_rate,
         .show_touches = options->show_touches,
         .stay_awake = options->stay_awake,
         .video_codec_options = options->video_codec_options,
@@ -974,7 +975,8 @@ aoa_complete:
         };
 
         if (!sc_microphone_init(&s->microphone, s->server.microphone_socket,
-                                &microphone_cbs, NULL)) {
+                                options->microphone_bit_rate, &microphone_cbs,
+                                NULL)) {
             goto end;
         }
         microphone_initialized = true;
