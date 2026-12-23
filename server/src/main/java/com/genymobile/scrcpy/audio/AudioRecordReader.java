@@ -20,7 +20,7 @@ public class AudioRecordReader {
     private static final long ONE_SAMPLE_US =
             (1000000 + AudioConfig.SAMPLE_RATE - 1) / AudioConfig.SAMPLE_RATE; // 1 sample in microseconds (used for fixing PTS)
 
-    private final AudioRecord recorder;
+    private AudioRecord recorder;
 
     private final AudioTimestamp timestamp = new AudioTimestamp();
     private long previousRecorderTimestamp = -1;
@@ -28,6 +28,13 @@ public class AudioRecordReader {
     private long nextPts = 0;
 
     public AudioRecordReader(AudioRecord recorder) {
+        this.recorder = recorder;
+    }
+
+    /**
+     * Replace the recorder, but preserve the monotonicity of the timestamps.
+     */
+    public void setRecorder(AudioRecord recorder) {
         this.recorder = recorder;
     }
 

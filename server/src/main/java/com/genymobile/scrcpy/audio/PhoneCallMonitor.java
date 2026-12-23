@@ -41,8 +41,10 @@ public final class PhoneCallMonitor {
     }
 
     public void stop() {
-        audioManager.removeOnModeChangedListener(listener);
-        thread.quit();
+        if (listener != null) {
+            audioManager.removeOnModeChangedListener(listener);
+            thread.quit();
+        }
     }
 
     /**

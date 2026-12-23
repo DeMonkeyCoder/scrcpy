@@ -26,12 +26,27 @@ public class AudioDirectCapture implements AudioCapture {
     private static final int ENCODING = AudioConfig.ENCODING;
 
     private final int audioSource;
+    private final PhoneCallMonitor phoneCallMonitor; // only for phone call audio sources
+    private volatile boolean phoneCallStarted;
 
     private AudioRecord recorder;
     private AudioRecordReader reader;
 
     public AudioDirectCapture(AudioSource audioSource) {
         this.audioSource = audioSource.getDirectAudioSource();
+        boolean monitorPhoneCalls = Build.VERSION.SDK_INT >= AndroidVersions.API_31_ANDROID_12 && isPhoneCall(audioSource);
+        phoneCallMonitor = monitorPhoneCalls ? new PhoneCallMonitor(() -> phoneCallStarted = true) : null;
+    }
+
+    private static boolean isPhoneCall(AudioSource audioSource) {
+        switch (audioSource) {
+            case VOICE_CALL:
+            case VOICE_CALL_UPLINK:
+            case VOICE_CALL_DOWNLINK:
+                return true;
+            default:
+                return false;
+        }
     }
 
     @TargetApi(AndroidVersions.API_23_ANDROID_6_0)
@@ -101,7 +116,11 @@ public class AudioDirectCapture implements AudioCapture {
             recorder = Workarounds.createAudioRecord(audioSource, SAMPLE_RATE, CHANNEL_CONFIG, CHANNELS, CHANNEL_MASK, ENCODING);
         }
         recorder.startRecording();
-        reader = new AudioRecordReader(recorder);
+        if (reader == null) {
+            reader = new AudioRecordReader(recorder);
+        } else {
+            reader.setRecorder(recorder);
+        }
     }
 
     @Override
@@ -124,10 +143,17 @@ public class AudioDirectCapture implements AudioCapture {
         } else {
             startRecording();
         }
+
+        if (phoneCallMonitor != null) {
+            phoneCallMonitor.start();
+        }
     }
 
     @Override
     public void stop() {
+        if (phoneCallMonitor != null) {
+            phoneCallMonitor.stop();
+        }
         if (recorder != null) {
             // Will call .stop() if necessary, without throwing an IllegalStateException
             recorder.release();
@@ -137,6 +163,17 @@ public class AudioDirectCapture implements AudioCapture {
     @Override
     @TargetApi(AndroidVersions.API_24_ANDROID_7_0)
     public int read(ByteBuffer outDirectBuffer, MediaCodec.BufferInfo outBufferInfo) {
+        if (phoneCallStarted) {
+            phoneCallStarted = false;
+            // A capture started before the phone call might not receive its audio on some devices
+            Ln.d("Phone call started, restarting the audio capture");
+            recorder.release();
+            try {
+                startRecording();
+            } catch (AudioCaptureException e) {
+                return AudioRecord.ERROR_INVALID_OPERATION;
+            }
+        }
         return reader.read(outDirectBuffer, outBufferInfo);
     }
 }
