@@ -55,6 +55,7 @@ _scrcpy() {
         --min-size-alignment=
         --mouse=
         --mouse-bind=
+        --mute-device-microphone
         -n --no-control
         -N --no-playback
         --new-display

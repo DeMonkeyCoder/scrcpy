@@ -57,13 +57,15 @@ public final class MicrophoneInjector implements AsyncProcessor {
     private final LocalSocket socket;
     private final AudioCodec codec;
     private final PhoneCallMonitor phoneCallMonitor = new PhoneCallMonitor(this::restartInjection);
+    private final DeviceMicrophoneMuter deviceMicrophoneMuter; // may be null
     private volatile Injection injection;
 
     private Thread thread;
 
-    public MicrophoneInjector(LocalSocket socket, AudioCodec codec) {
+    public MicrophoneInjector(LocalSocket socket, AudioCodec codec, boolean muteDeviceMicrophone) {
         this.socket = socket;
         this.codec = codec;
+        deviceMicrophoneMuter = muteDeviceMicrophone ? new DeviceMicrophoneMuter() : null;
     }
 
     private void forward() throws IOException {
@@ -175,9 +177,16 @@ public final class MicrophoneInjector implements AsyncProcessor {
             try {
                 injection = new Injection();
                 phoneCallMonitor.start();
+                if (deviceMicrophoneMuter != null) {
+                    deviceMicrophoneMuter.start();
+                }
                 try {
                     forward();
                 } finally {
+                    if (deviceMicrophoneMuter != null) {
+                        deviceMicrophoneMuter.stop();
+                        deviceMicrophoneMuter.join();
+                    }
                     phoneCallMonitor.stop();
                     phoneCallMonitor.join();
                 }

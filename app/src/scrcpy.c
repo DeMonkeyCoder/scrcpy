@@ -440,6 +440,7 @@ scrcpy(struct scrcpy_options *options) {
         .audio_dup = options->audio_dup,
         .microphone = options->forward_microphone,
         .microphone_opus = options->microphone_bit_rate,
+        .mute_device_microphone = options->mute_device_microphone,
         .show_touches = options->show_touches,
         .stay_awake = options->stay_awake,
         .video_codec_options = options->video_codec_options,

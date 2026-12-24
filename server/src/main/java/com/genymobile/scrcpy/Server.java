@@ -167,7 +167,8 @@ public final class Server {
             }
 
             if (microphone) {
-                asyncProcessors.add(new MicrophoneInjector(connection.getMicrophoneSocket(), options.getMicrophoneCodec()));
+                asyncProcessors.add(new MicrophoneInjector(connection.getMicrophoneSocket(), options.getMicrophoneCodec(),
+                        options.getMuteDeviceMicrophone()));
             }
 
             Completion completion = new Completion(asyncProcessors.size());

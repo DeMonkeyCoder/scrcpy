@@ -59,6 +59,7 @@ struct sc_server_params {
     bool audio_dup;
     bool microphone;
     bool microphone_opus;
+    bool mute_device_microphone;
     bool show_touches;
     bool stay_awake;
     bool force_adb_forward;

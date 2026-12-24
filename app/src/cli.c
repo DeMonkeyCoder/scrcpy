@@ -117,6 +117,7 @@ enum {
     OPT_KEEP_SERVER,
     OPT_FORWARD_MICROPHONE,
     OPT_MICROPHONE_BIT_RATE,
+    OPT_MUTE_DEVICE_MICROPHONE,
 };
 
 struct sc_option {
@@ -632,6 +633,14 @@ static const struct sc_option options[] = {
                 " 'n': trigger shortcut \"expand notification panel\"\n"
                 "Default is 'bhsn:++++' for SDK mouse, and '++++:bhsn' for AOA "
                 "and UHID.",
+    },
+    {
+        .longopt_id = OPT_MUTE_DEVICE_MICROPHONE,
+        .longopt = "mute-device-microphone",
+        .text = "Mute the device microphone during phone calls (see "
+                "--forward-microphone).\n"
+                "On some devices, the other party hears the device microphone "
+                "in addition to the forwarded microphone.",
     },
     {
         .shortopt = 'n',
@@ -2929,6 +2938,9 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
                     return false;
                 }
                 break;
+            case OPT_MUTE_DEVICE_MICROPHONE:
+                opts->mute_device_microphone = true;
+                break;
             case OPT_AUDIO_BUFFER:
                 if (!parse_buffering_time(optarg, &opts->audio_buffer)) {
                     return false;
@@ -3593,6 +3605,11 @@ validate_args(struct scrcpy_cli_args *args) {
             LOGE("Microphone bit rate must be between 6K and 256K");
             return false;
         }
+    }
+
+    if (opts->mute_device_microphone && !opts->forward_microphone) {
+        LOGE("--mute-device-microphone requires --forward-microphone");
+        return false;
     }
 
     if (opts->audio_codec == SC_CODEC_RAW) {
