@@ -2,12 +2,19 @@ package com.genymobile.scrcpy.audio;
 
 import com.genymobile.scrcpy.AndroidVersions;
 import com.genymobile.scrcpy.AsyncProcessor;
+import com.genymobile.scrcpy.CleanUp;
+import com.genymobile.scrcpy.FakeContext;
+import com.genymobile.scrcpy.device.Device;
 import com.genymobile.scrcpy.util.IO;
 import com.genymobile.scrcpy.util.Ln;
 import com.genymobile.scrcpy.wrappers.AudioPolicy;
 
 import android.annotation.TargetApi;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.net.LocalSocket;
@@ -51,13 +58,19 @@ public final class MicrophoneInjector implements AsyncProcessor {
     private static final int KEEP_ALIVE_MS = 100;
 
     private final LocalSocket socket;
-    private final PhoneCallMonitor phoneCallMonitor = new PhoneCallMonitor(this::restartInjection);
+    private final CleanUp cleanUp; // may be null
+    private final PhoneCallMonitor phoneCallMonitor = new PhoneCallMonitor(this::onPhoneCallChanged);
     private volatile Injection injection;
+
+    // Only accessed from the phone call monitor thread, or once it is terminated
+    private boolean inPhoneCall;
+    private boolean deviceMicrophoneMuted;
 
     private Thread thread;
 
-    public MicrophoneInjector(LocalSocket socket) {
+    public MicrophoneInjector(LocalSocket socket, CleanUp cleanUp) {
         this.socket = socket;
+        this.cleanUp = cleanUp;
     }
 
     private void forward() throws IOException {
@@ -104,16 +117,33 @@ public final class MicrophoneInjector implements AsyncProcessor {
     }
 
     /**
-     * On some devices, the audio is injected into a phone call only if the injection is started during the call.
+     * During a phone call, write the audio directly to the telephony output, and mute the device microphone (otherwise, the other party would hear
+     * both).
+     * <p>
+     * An injection for the apps is not sufficient: on some devices, it is played on the device loudspeaker instead of being sent to the other party.
      * <p>
      * This method is not called from the injection thread: starting an injection may take more than one second, and the current one must be kept
      * active in the meantime, otherwise the device microphone would be used.
      */
-    private void restartInjection() {
-        Ln.d("Phone call started, restarting the microphone injection");
+    private void onPhoneCallChanged(boolean inCall) {
+        if (inCall == inPhoneCall) {
+            return;
+        }
+        inPhoneCall = inCall;
+
+        if (!inCall) {
+            muteDeviceMicrophone(false);
+        }
+
         Injection previousInjection = injection;
         try {
-            injection = new Injection();
+            Injection phoneCallInjection = inCall ? Injection.createForPhoneCall() : null;
+            // On some devices, an injection for the apps is sent to the phone call only if it is started during the call
+            injection = phoneCallInjection != null ? phoneCallInjection : Injection.createForApps();
+            if (phoneCallInjection != null) {
+                Ln.i("Phone call: the device microphone is muted, the computer microphone is used instead");
+                muteDeviceMicrophone(true);
+            }
         } catch (ReflectiveOperationException | RuntimeException e) {
             Ln.w("Could not restart the microphone injection", e);
             return;
@@ -121,18 +151,38 @@ public final class MicrophoneInjector implements AsyncProcessor {
         previousInjection.stop();
     }
 
+    private void muteDeviceMicrophone(boolean mute) {
+        if (mute == deviceMicrophoneMuted) {
+            return;
+        }
+        if (mute && Device.isMicrophoneMute()) {
+            // Already muted by the user, do not unmute it at the end of the call
+            return;
+        }
+        deviceMicrophoneMuted = mute;
+        if (mute && cleanUp != null) {
+            // Before muting, in case the server is killed
+            cleanUp.setRestoreMicrophone(true);
+        }
+        Device.setMicrophoneMute(mute);
+        if (!mute && cleanUp != null) {
+            cleanUp.setRestoreMicrophone(false);
+        }
+    }
+
     @Override
     public void start(TerminationListener listener) {
         thread = new Thread(() -> {
             boolean fatalError = false;
             try {
-                injection = new Injection();
+                injection = Injection.createForApps();
                 phoneCallMonitor.start();
                 try {
                     forward();
                 } finally {
                     phoneCallMonitor.stop();
                     phoneCallMonitor.join();
+                    muteDeviceMicrophone(false);
                 }
             } catch (Throwable t) {
                 Ln.e("Microphone injection error", t);
@@ -161,30 +211,69 @@ public final class MicrophoneInjector implements AsyncProcessor {
     }
 
     /**
-     * An active injection: on creation, the audio recorded by the apps is immediately replaced by the audio written.
+     * An active injection: on creation, the audio recorded by the apps, or sent to the phone call, is immediately replaced by the audio written.
      */
     private static final class Injection {
 
-        private final AudioPolicy audioPolicy;
+        private final AudioPolicy audioPolicy; // null for a phone call
         private final AudioTrack track;
         private boolean stopped;
 
-        Injection() throws ReflectiveOperationException {
-            AudioFormat format = new AudioFormat.Builder()
-                    .setEncoding(AudioConfig.ENCODING)
-                    .setSampleRate(AudioConfig.SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build();
+        private Injection(AudioPolicy audioPolicy, AudioTrack track) {
+            this.audioPolicy = audioPolicy;
+            this.track = track;
+        }
 
-            audioPolicy = AudioPolicy.createRecordInjection(CAPTURE_PRESETS, format);
+        static Injection createForApps() throws ReflectiveOperationException {
+            AudioPolicy audioPolicy = AudioPolicy.createRecordInjection(CAPTURE_PRESETS, createAudioFormat());
             audioPolicy.register();
             try {
-                track = audioPolicy.createAudioTrackSource();
+                AudioTrack track = audioPolicy.createAudioTrackSource();
                 track.play();
+                return new Injection(audioPolicy, track);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 audioPolicy.unregister();
                 throw e;
             }
+        }
+
+        /**
+         * Return {@code null} if the device does not expose its telephony output.
+         */
+        static Injection createForPhoneCall() {
+            AudioDeviceInfo telephonyOutput = getTelephonyOutput();
+            if (telephonyOutput == null) {
+                return null;
+            }
+
+            // AudioPolicyManager selects the "in-call music" output only if the telephony device is explicitly requested, with this usage.
+            // This is not the case for AudioManager.getCallUplinkInjectionAudioTrack(), which uses USAGE_CALL_ASSISTANT.
+            AudioAttributes attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build();
+            AudioTrack track = new AudioTrack.Builder().setAudioAttributes(attributes).setAudioFormat(createAudioFormat()).build();
+            if (!track.setPreferredDevice(telephonyOutput)) {
+                track.release();
+                return null;
+            }
+            track.play();
+            return new Injection(null, track);
+        }
+
+        private static AudioDeviceInfo getTelephonyOutput() {
+            AudioManager audioManager = (AudioManager) FakeContext.get().getSystemService(Context.AUDIO_SERVICE);
+            for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                if (device.getType() == AudioDeviceInfo.TYPE_TELEPHONY) {
+                    return device;
+                }
+            }
+            return null;
+        }
+
+        private static AudioFormat createAudioFormat() {
+            return new AudioFormat.Builder()
+                    .setEncoding(AudioConfig.ENCODING)
+                    .setSampleRate(AudioConfig.SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build();
         }
 
         synchronized void write(byte[] samples) throws IOException {
@@ -197,7 +286,8 @@ public final class MicrophoneInjector implements AsyncProcessor {
             track.setBufferSizeInFrames(BUFFER_MS * SAMPLES_PER_MS);
 
             int w = track.write(samples, 0, samples.length);
-            if (w < 0) {
+            // Writing to a phone call may fail when it ends, just before the injection is replaced
+            if (w < 0 && audioPolicy != null) {
                 throw new IOException("Could not write audio: " + w);
             }
         }
@@ -205,7 +295,9 @@ public final class MicrophoneInjector implements AsyncProcessor {
         synchronized void stop() {
             stopped = true;
             track.release();
-            audioPolicy.unregister();
+            if (audioPolicy != null) {
+                audioPolicy.unregister();
+            }
         }
     }
 }

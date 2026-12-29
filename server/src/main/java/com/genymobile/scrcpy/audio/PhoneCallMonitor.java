@@ -9,8 +9,10 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 
+import java.util.function.Consumer;
+
 /**
- * Execute an action (from a separate thread) every time a phone call starts.
+ * Execute an action (from a separate thread) every time a phone call starts ({@code true}) or ends ({@code false}).
  */
 @TargetApi(AndroidVersions.API_31_ANDROID_12)
 public final class PhoneCallMonitor {
@@ -20,11 +22,12 @@ public final class PhoneCallMonitor {
 
     private final AudioManager audioManager = (AudioManager) FakeContext.get().getSystemService(Context.AUDIO_SERVICE);
     private final HandlerThread thread = new HandlerThread("phone-call");
-    private final Runnable action;
+    private final Object token = new Object();
+    private final Consumer<Boolean> action;
 
     private AudioManager.OnModeChangedListener listener;
 
-    public PhoneCallMonitor(Runnable action) {
+    public PhoneCallMonitor(Consumer<Boolean> action) {
         this.action = action;
     }
 
@@ -32,12 +35,13 @@ public final class PhoneCallMonitor {
         thread.start();
         Handler handler = new Handler(thread.getLooper());
         listener = mode -> {
-            handler.removeCallbacks(action);
-            if (mode == AudioManager.MODE_IN_CALL) {
-                handler.postDelayed(action, DELAY_MS);
-            }
+            boolean inCall = mode == AudioManager.MODE_IN_CALL;
+            handler.removeCallbacksAndMessages(token);
+            handler.postDelayed(() -> action.accept(inCall), token, inCall ? DELAY_MS : 0);
         };
         audioManager.addOnModeChangedListener(handler::post, listener);
+        // A phone call may already be active
+        handler.post(() -> listener.onModeChanged(audioManager.getMode()));
     }
 
     public void stop() {
