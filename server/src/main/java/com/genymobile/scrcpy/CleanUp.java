@@ -24,8 +24,16 @@ public final class CleanUp {
 
     // Dynamic options
     private static final int PENDING_CHANGE_DISPLAY_POWER = 1 << 0;
+    private static final int PENDING_CHANGE_MICROPHONE = 1 << 1;
     private int pendingChanges;
     private boolean pendingRestoreDisplayPower;
+    private boolean pendingRestoreMicrophone;
+
+    // Messages sent to the cleanup process
+    private static final int MSG_KEEP_DISPLAY_POWER = 0;
+    private static final int MSG_RESTORE_DISPLAY_POWER = 1;
+    private static final int MSG_KEEP_MICROPHONE = 2;
+    private static final int MSG_RESTORE_MICROPHONE = 3;
 
     private Thread thread;
     private boolean interrupted;
@@ -145,6 +153,7 @@ public final class CleanUp {
         do {
             int localPendingChanges;
             boolean localPendingRestoreDisplayPower;
+            boolean localPendingRestoreMicrophone;
             synchronized (this) {
                 while (!interrupted && pendingChanges == 0) {
                     try {
@@ -156,10 +165,15 @@ public final class CleanUp {
                 localInterrupted = interrupted;
                 localPendingChanges = pendingChanges;
                 localPendingRestoreDisplayPower = pendingRestoreDisplayPower;
+                localPendingRestoreMicrophone = pendingRestoreMicrophone;
                 pendingChanges = 0;
             }
             if ((localPendingChanges & PENDING_CHANGE_DISPLAY_POWER) != 0) {
-                out.write(localPendingRestoreDisplayPower ? 1 : 0);
+                out.write(localPendingRestoreDisplayPower ? MSG_RESTORE_DISPLAY_POWER : MSG_KEEP_DISPLAY_POWER);
+                out.flush();
+            }
+            if ((localPendingChanges & PENDING_CHANGE_MICROPHONE) != 0) {
+                out.write(localPendingRestoreMicrophone ? MSG_RESTORE_MICROPHONE : MSG_KEEP_MICROPHONE);
                 out.flush();
             }
         } while (!localInterrupted);
@@ -168,6 +182,12 @@ public final class CleanUp {
     public synchronized void setRestoreDisplayPower(boolean restoreDisplayPower) {
         pendingRestoreDisplayPower = restoreDisplayPower;
         pendingChanges |= PENDING_CHANGE_DISPLAY_POWER;
+        notify();
+    }
+
+    public synchronized void setRestoreMicrophone(boolean restoreMicrophone) {
+        pendingRestoreMicrophone = restoreMicrophone;
+        pendingChanges |= PENDING_CHANGE_MICROPHONE;
         notify();
     }
 
@@ -204,22 +224,37 @@ public final class CleanUp {
         int restoreScreenOffTimeout = Integer.parseInt(args[4]);
         int restoreDisplayImePolicy = Integer.parseInt(args[5]);
 
-        // Dynamic option
+        // Dynamic options
         boolean restoreDisplayPower = false;
+        boolean restoreMicrophone = false;
 
         try {
             // Wait for the server to die
             int msg;
             while ((msg = System.in.read()) != -1) {
-                // Only restore display power
-                assert msg == 0 || msg == 1;
-                restoreDisplayPower = msg != 0;
+                switch (msg) {
+                    case MSG_KEEP_DISPLAY_POWER:
+                    case MSG_RESTORE_DISPLAY_POWER:
+                        restoreDisplayPower = msg == MSG_RESTORE_DISPLAY_POWER;
+                        break;
+                    case MSG_KEEP_MICROPHONE:
+                    case MSG_RESTORE_MICROPHONE:
+                        restoreMicrophone = msg == MSG_RESTORE_MICROPHONE;
+                        break;
+                    default:
+                        throw new AssertionError("Unexpected cleanup message: " + msg);
+                }
             }
         } catch (IOException e) {
             // Expected when the server is dead
         }
 
         Ln.i("Cleaning up");
+
+        if (restoreMicrophone) {
+            Ln.i("Unmuting the device microphone");
+            Device.setMicrophoneMute(false);
+        }
 
         if (disableShowTouches) {
             Ln.i("Disabling \"show touches\"");

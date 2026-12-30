@@ -232,6 +232,9 @@ the microphone is forwarded, it is paused during a phone call.
 _Use headphones, otherwise the microphone also captures the device audio played
 by the computer._
 
-On some devices, it does not work for phone calls: the other party still hears
-the device microphone. On some others, the other party hears both microphones: in
-that case, mute the device microphone during the call, from the phone app.
+During a phone call, the device microphone is muted, so that the other party only
+hears the computer microphone. To talk from the device again, unmute it from the
+phone app (then the other party hears both microphones).
+
+On some devices, it does not work for phone calls: the other party does not hear
+the computer microphone.
